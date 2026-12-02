@@ -1,0 +1,10 @@
+{
+  "placeholderImages": [
+    {
+      "id": "quizwise-demo",
+      "description": "A demo screenshot of the QuizWise application interface.",
+      "imageUrl": "https://picsum.photos/seed/quizwise-demo/600/450",
+      "imageHint": "app interface screenshot"
+    }
+  ]
+}

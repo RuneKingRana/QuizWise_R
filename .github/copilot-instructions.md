@@ -1,0 +1,64 @@
+# Copilot / AI Agent Instructions for Quizwise
+
+Purpose: Short, actionable guidance so an AI coding agent can be immediately productive in this repo.
+
+## Quick Start (commands) ✅
+- Start the app: `npm run dev` (Next dev server, Turbopack, default port **9002**)
+- Start GenKit flows (local AI testing): `npm run genkit:dev` (or `npm run genkit:watch` for file-watch)
+- Build: `npm run build`; Start (production): `npm run start`
+- Lint & typecheck: `npm run lint`, `npm run typecheck`
+
+## High-level architecture & intent 🔧
+- Next.js (App Router) single monorepo web app using the `src/app` folder (server + client components).
+- Supabase is the primary backend DB & auth provider (`src/lib/supabase/*`).
+- GenKit (Google AI plugin) drives server-side AI flows in `src/ai/flows`.
+- Vercel focused deployment (`vercel.json`) and Firebase Hosting configuration also present.
+
+## Important patterns & conventions 🧭
+- Server actions: many endpoints use Next.js server actions and are flagged with `'use server'` (e.g., `src/ai/flows/*`, `src/app/*/actions.ts`). Treat these as server-only code.
+- Revalidation: server actions call `revalidatePath()` to trigger cache invalidation (see `src/app/dashboard/actions.ts`).
+- Zod schemas are used for validation and for GenKit prompt input/output schemas (`z` from `zod`). Keep prompts & schemas in sync.
+- DB schema is typed in `src/lib/types.ts`. When modifying DB schema (see `sql/schema.sql` and `migration.sql`), ensure the TypeScript types mirror the DB enums and tables.
+
+## Supabase & auth notes ⚙️
+- Client and server Supabase helpers:
+  - Browser client: `src/lib/supabase/client.ts`
+  - Server client: `src/lib/supabase/server.ts`
+  - Session middleware: `src/lib/supabase/middleware.ts` used in `src/middleware.ts`.
+- Required environment vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and (optionally) `NEXT_PUBLIC_SITE_URL` used for redirects.
+- Auth flow: email sign-up sends redirect to `/auth/callback` and uses `supabase.auth.exchangeCodeForSession(code)` there.
+
+## AI / GenKit specifics (critical) 🤖🔍
+- Config: `src/ai/genkit.ts` configures GenKit + Google AI plugin and sets the model (`googleai/gemini-2.5-flash`). Change model here if needed.
+- Flows: `src/ai/flows/*` define `definePrompt` and `defineFlow` with explicit Zod input/output schemas. Examples:
+  - `src/ai/flows/generate-quiz-questions.ts` — strict rules for MCQ formatting:
+    - `options` MUST contain exactly 4 strings for `MCQ single` (1 correct + 3 plausible incorrect)
+    - `correctAnswers` MUST be non-empty and, for single-answer MCQ, contain the single correct answer string.
+  - `src/ai/flows/extract-questions-from-file.ts` — expects `fileDataUri` to be a data URI: `data:<mimetype>;base64,<encoded_data>` and returns an array of `{ question, options, correctAnswers }` objects.
+- Strict schema adherence: AI outputs must be valid JSON that matches the Zod output schemas exactly — downstream server code assumes that shape.
+- To test flows locally: run `npm run genkit:dev` and use GenKit's developer UI/console (see GenKit docs) to exercise flows.
+- Credentials: GenKit/GoogleAI plugin may require Google credentials (see GenKit/google plugin docs). Do not hardcode keys in the repo.
+
+## Files to reference for common tasks 🔎
+- AI flows & config: `src/ai/genkit.ts`, `src/ai/flows/*.ts`
+- Auth & server actions: `src/app/auth/actions.ts`, `src/app/auth/callback/route.ts`
+- Supabase helpers: `src/lib/supabase/*`
+- DB schema/types: `sql/schema.sql`, `migration.sql`, `src/lib/types.ts`
+- Middleware: `src/middleware.ts`
+- Dev scripts: `package.json` (`dev`, `genkit:dev`, `genkit:watch`, `build`, `lint`, `typecheck`)
+
+## Debugging tips & gotchas ⚠️
+- Port: Dev server uses port `9002` (explicit in `package.json`) — many redirect/origin fallbacks expect this.
+- If an AI flow begins to return non-JSON or schema-violating data, fix the prompt or add stricter post-parse validation in the flow; test with `genkit:dev`.
+- When changing DB enums (e.g., `question_type`, `quiz_mode`), update `src/lib/types.ts` to avoid type mismatch surprises.
+- There are no automated tests in this repo currently; rely on `npm run typecheck` and manual testing of UI/server actions.
+
+## When making code changes 👷‍♀️
+- Keep prompt language and Zod schemas aligned — the app assumes the exact fields and constraints (see the `CRITICAL INSTRUCTIONS` blocks in `generate-quiz-questions.ts`).
+- For any changes to authentication or session behavior, check `src/lib/supabase/middleware.ts` and `src/middleware.ts` to ensure session handling and cookies remain compatible with server/client flows.
+- For model/API changes to GenKit, update `src/ai/genkit.ts` and run `npm run genkit:dev` to validate flows.
+
+---
+If anything above is unclear or you'd like more detail (examples, more files added, or stricter rules for prompts), tell me which section to expand and I will iterate.  
+
+(Generated by GitHub Copilot guidance scan of repository.)
