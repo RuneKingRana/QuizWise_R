@@ -13,6 +13,14 @@ const settingsSchema = z.object({
 
 export async function updateQuizSettings(prevState: any, formData: FormData) {
   const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      message: 'You must be logged in to update quiz settings.',
+      errors: { _form: ['Unauthorized'] },
+    };
+  }
+
   const rawData = {
     id: formData.get('quizId'),
     is_active: formData.get('is_active') === 'true',
@@ -34,7 +42,8 @@ export async function updateQuizSettings(prevState: any, formData: FormData) {
   const { error } = await supabase
     .from('quizzes')
     .update({ is_active, quiz_mode, time_limit: time_limit === 0 ? null : time_limit })
-    .eq('id', id);
+    .eq('id', id)
+    .eq('teacher_id', user.id);
 
   if (error) {
     return {

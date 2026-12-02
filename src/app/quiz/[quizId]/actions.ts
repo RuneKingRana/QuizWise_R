@@ -3,8 +3,9 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import type { Database } from '@/lib/types';
+import { isHttpsFromHeaders, withIframeCookieOptions } from '@/lib/supabase/cookie-options';
 
 const joinSchema = z.object({
   quizId: z.string().uuid(),
@@ -50,12 +51,19 @@ export async function joinQuiz(prevState: any, formData: FormData) {
 
     // Re-set cookie in case it expired, and redirect to take quiz
     const cookieStore = await cookies();
-    cookieStore.set(`quiz_participant_${quizId}`, JSON.stringify({ id: existingParticipant.id, name }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      path: `/quiz/${quizId}`,
-      maxAge: 60 * 60 * 24 // 24 hours
-    });
+    const isHttps = isHttpsFromHeaders(await headers());
+    cookieStore.set(
+      `quiz_participant_${quizId}`,
+      JSON.stringify({ id: existingParticipant.id, name }),
+      withIframeCookieOptions(
+        {
+          httpOnly: true,
+          path: `/quiz/${quizId}`,
+          maxAge: 60 * 60 * 24, // 24 hours
+        },
+        isHttps
+      ) as any
+    );
 
     return redirect(`/quiz/${quizId}/take`);
   }
@@ -73,12 +81,19 @@ export async function joinQuiz(prevState: any, formData: FormData) {
   
   // Set cookie for participant session
   const cookieStore = await cookies();
-  cookieStore.set(`quiz_participant_${quizId}`, JSON.stringify({ id: participant.id, name: participant.name }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      path: `/quiz/${quizId}`,
-      maxAge: 60 * 60 * 24 // 24 hours
-  });
+  const isHttps = isHttpsFromHeaders(await headers());
+  cookieStore.set(
+    `quiz_participant_${quizId}`,
+    JSON.stringify({ id: participant.id, name: participant.name }),
+    withIframeCookieOptions(
+      {
+        httpOnly: true,
+        path: `/quiz/${quizId}`,
+        maxAge: 60 * 60 * 24, // 24 hours
+      },
+      isHttps
+    ) as any
+  );
 
   redirect(`/quiz/${quizId}/take`);
 }
@@ -179,10 +194,18 @@ export async function submitQuiz(quizId: string, participantId: string, answers:
 
     // Use a unique cookie name for the result
     const cookieStore = await cookies();
-    cookieStore.set(`quiz_result_${quizId}_${participantId}`, String(finalScore), {
-        path: `/quiz/${quizId}`,
-        maxAge: 60 * 60 // 1 hour
-    });
+    const isHttps = isHttpsFromHeaders(await headers());
+    cookieStore.set(
+      `quiz_result_${quizId}_${participantId}`,
+      String(finalScore),
+      withIframeCookieOptions(
+        {
+          path: `/quiz/${quizId}`,
+          maxAge: 60 * 60, // 1 hour
+        },
+        isHttps
+      ) as any
+    );
     
     return { score: finalScore };
 }

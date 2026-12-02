@@ -18,10 +18,21 @@ const signupSchema = z
     path: ['confirmPassword'],
   });
 
+function getRequestOrigin(headersList: Headers): string {
+  const origin = headersList.get('origin');
+  if (origin) return origin;
+  const host = headersList.get('x-forwarded-host') ?? headersList.get('host');
+  if (host) {
+    const proto = headersList.get('x-forwarded-proto')?.split(',')[0].trim() ?? 'https';
+    return `${proto}://${host}`;
+  }
+  return process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'http://localhost:3000';
+}
+
 export async function signup(prevState: any, formData: FormData) {
   const supabase = createClient();
   const headersList = await headers();
-  const origin = headersList.get('origin') ?? process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:9002';
+  const origin = getRequestOrigin(headersList);
 
   const validatedFields = signupSchema.safeParse(
     Object.fromEntries(formData.entries())
@@ -96,7 +107,7 @@ export async function login(prevState: any, formData: FormData) {
 export async function sendResetLink(prevState: any, formData: FormData) {
   const supabase = createClient();
   const headersList = await headers();
-  const origin = headersList.get('origin') ?? process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:9002';
+  const origin = getRequestOrigin(headersList);
 
   const email = formData.get('email') as string;
   if (!email) {

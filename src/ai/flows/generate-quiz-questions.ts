@@ -1,100 +1,87 @@
-// src/ai/flows/generate-quiz-questions.ts
 'use server';
 
 /**
- * @fileOverview This file defines a Genkit flow for generating quiz questions based on a topic or prompt.
- *
- * It exports:
- * - `generateQuizQuestions`: An async function that takes a topic or prompt as input and returns a set of quiz questions with possible answers.
- * - `GenerateQuizQuestionsInput`: The input type for the `generateQuizQuestions` function.
- * - `GenerateQuizQuestionsOutput`: The output type for the `generateQuizQuestions` function.
+ * @fileOverview Generates quiz questions from a topic or prompt using @google/genai (gemini-3.8-flash).
  */
 
-import {ai} from '@/ai/genkit';
-import {z} from 'genkit';
+import { z } from 'zod';
+import { generateContentWithRetry, quizQuestionsResponseSchema } from '@/ai/gemini';
 
-// Define the input schema
 const GenerateQuizQuestionsInputSchema = z.object({
-  topicOrPrompt: z.string().describe('The topic or prompt to generate quiz questions from.'),
-  numQuestions: z.number().min(1).max(50).default(5).describe('The number of questions to generate (default: 5).'),
-  difficulty: z.enum(['easy', 'medium', 'hard']).default('medium').describe('The difficulty level of the questions (default: medium).'),
-  questionType: z.enum(['MCQ single', 'True/False', 'Short Answer', 'All']).default('MCQ single').describe('The type of questions to generate. "All" will generate a mix of types (default: MCQ single).'),
-  excludeQuestions: z.array(z.string()).optional().describe('An optional list of previously generated question texts to avoid when regenerating.'),
+  topicOrPrompt: z.string().min(1, 'Topic or prompt is required.'),
+  numQuestions: z.number().min(1).max(50).default(5),
+  difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
+  questionType: z.enum(['MCQ single', 'True/False', 'Short Answer', 'All']).default('MCQ single'),
+  excludeQuestions: z.array(z.string()).optional(),
 });
 export type GenerateQuizQuestionsInput = z.infer<typeof GenerateQuizQuestionsInputSchema>;
 
-// Define the output schema
 const GenerateQuizQuestionsOutputSchema = z.object({
   questions: z.array(
     z.object({
       question: z.string(),
-      // For single choice, options should contain 3 incorrect and 1 correct answer.
       options: z.array(z.string()).optional(),
-      // For single choice, correctAnswers will have one item.
       correctAnswers: z.array(z.string()),
-      type: z.string(), // e.g., 'MCQ single', 'True/False'
+      type: z.string(),
     })
-  ).describe('An array of generated quiz questions with options and correct answers.'),
+  ),
 });
 export type GenerateQuizQuestionsOutput = z.infer<typeof GenerateQuizQuestionsOutputSchema>;
 
-// Define the prompt
-const generateQuizQuestionsPrompt = ai.definePrompt({
-  name: 'generateQuizQuestionsPrompt',
-  input: {schema: GenerateQuizQuestionsInputSchema},
-  output: {schema: GenerateQuizQuestionsOutputSchema},
-  prompt: `You are a quiz generator AI. Generate a set of quiz questions based on the following specifications.
+export async function generateQuizQuestions(
+  input: GenerateQuizQuestionsInput
+): Promise<GenerateQuizQuestionsOutput> {
+  const parsedInput = GenerateQuizQuestionsInputSchema.parse(input);
+  const { topicOrPrompt, numQuestions, difficulty, questionType, excludeQuestions } = parsedInput;
 
-Topic/Prompt: {{{topicOrPrompt}}}
-Number of Questions: {{{numQuestions}}}
-Difficulty: {{{difficulty}}}
-Question Type: {{{questionType}}}
+  const excludeSection =
+    excludeQuestions && excludeQuestions.length > 0
+      ? `\nExclude Questions (do NOT reuse or repeat any of these questions or answers):\n${excludeQuestions
+          .map((q, i) => `${i + 1}. ${q}`)
+          .join('\n')}\n`
+      : '';
 
-Exclude Questions (if provided): {{{excludeQuestions}}}
+  const prompt = `Generate exactly ${numQuestions} quiz questions based on the following specifications.
 
-**CRITICAL INSTRUCTIONS:**
-**When excludeQuestions is provided**: Do NOT reuse or repeat any question text or answers listed in the excludeQuestions array. Produce entirely new and distinct questions and answers compared to that list.
-1.  **For "MCQ single" (Multiple Choice Single Answer) questions**:
-    *   You MUST provide exactly ONE correct answer.
-    *   You MUST provide exactly THREE incorrect but plausible options.
-    *   The 'options' array should contain ALL FOUR choices (the one correct answer and the three incorrect ones).
-    *   The 'correctAnswers' array MUST contain only the single correct answer string.
+Topic/Prompt: ${topicOrPrompt}
+Number of Questions: ${numQuestions}
+Difficulty: ${difficulty}
+Question Type: ${questionType}
+${excludeSection}
+CRITICAL INSTRUCTIONS:
+1. For "MCQ single" questions:
+   - Provide exactly ONE correct answer.
+   - Provide exactly THREE incorrect but plausible distractors.
+   - The "options" array must contain ALL FOUR choices (1 correct + 3 incorrect).
+   - The "correctAnswers" array must contain only the single correct answer string (matching one item in "options").
+   - Set "type" to "MCQ single".
+2. For "True/False" questions:
+   - Set "options" to ["True", "False"].
+   - Set "correctAnswers" to either ["True"] or ["False"].
+   - Set "type" to "True/False".
+3. For "Short Answer" questions:
+   - Set "options" to [].
+   - Design the question to be answered with a SINGLE WORD.
+   - Set "correctAnswers" to contain the ideal single-word answer.
+   - Set "type" to "Short Answer".
+4. If Question Type is "All": generate a balanced mix of "MCQ single", "True/False", and "Short Answer" following the rules for each type.
+5. MANDATORY for all questions: "correctAnswers" must NOT be empty.`;
 
-2.  **For "True/False" questions**:
-    *   The 'options' array should be ["True", "False"].
-    *   The 'correctAnswers' array must contain either "True" or "False".
+  const response = await generateContentWithRetry({
+    contents: prompt,
+    config: {
+      systemInstruction:
+        'You are an expert educational quiz generator. Return accurate, well-structured quiz questions in valid JSON matching the requested schema.',
+      responseMimeType: 'application/json',
+      responseSchema: quizQuestionsResponseSchema,
+    },
+  });
 
-3.  **For "Short Answer" questions**:
-    *   The 'options' array should be empty.
-    *   The question MUST be designed to be answered with a SINGLE WORD.
-    *   The 'correctAnswers' array should contain the ideal single-word answer.
-
-4.  **If Question Type is "All"**: Generate a mix of the above types, respecting the rules for each type.
-
-5.  **MANDATORY for all question types**: The 'correctAnswers' array must NOT be empty. Every question must have at least one correct answer.
-
-Format the output as a JSON object that strictly adheres to the output schema.
-`,
-});
-
-// Define the flow
-const generateQuizQuestionsFlow = ai.defineFlow(
-  {
-    name: 'generateQuizQuestionsFlow',
-    inputSchema: GenerateQuizQuestionsInputSchema,
-    outputSchema: GenerateQuizQuestionsOutputSchema,
-  },
-  async input => {
-    const {output} = await generateQuizQuestionsPrompt(input);
-    return output!;
+  const text = (response.text ?? '').trim();
+  if (!text) {
+    throw new Error('Gemini returned an empty response. Please try again.');
   }
-);
 
-/**
- * Generates quiz questions based on a topic or prompt.
- * @param input The input for generating quiz questions.
- * @returns A promise that resolves to the generated quiz questions.
- */
-export async function generateQuizQuestions(input: GenerateQuizQuestionsInput): Promise<GenerateQuizQuestionsOutput> {
-  return generateQuizQuestionsFlow(input);
+  const parsedJson = JSON.parse(text);
+  return GenerateQuizQuestionsOutputSchema.parse(parsedJson);
 }

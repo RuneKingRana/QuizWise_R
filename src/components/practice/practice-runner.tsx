@@ -12,6 +12,7 @@ export default function PracticeRunner({ quiz, token, onFinish }: { quiz: any[],
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [results, setResults] = useState<any | null>(null);
 
   const question = quiz[current];
@@ -31,13 +32,14 @@ export default function PracticeRunner({ quiz, token, onFinish }: { quiz: any[],
 
   const submit = async () => {
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const res = await fetch('/api/practice/grade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, answers }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to grade');
       setResults(data);
     } catch (e: any) {
-      alert(e.message || 'Error');
+      setSubmitError(e.message || 'Failed to grade quiz.');
     } finally {
       setSubmitting(false);
     }
@@ -123,6 +125,11 @@ export default function PracticeRunner({ quiz, token, onFinish }: { quiz: any[],
         <Progress value={progress} />
       </CardHeader>
       <CardContent>
+        {submitError && (
+          <div className="mb-4 p-3 rounded-md border border-destructive/50 bg-destructive/10 text-destructive text-sm">
+            {submitError}
+          </div>
+        )}
         <div className="p-4 border rounded-lg bg-card">
           <h2 className="text-xl font-semibold mb-4">{question.question}</h2>
           <div className="space-y-4">
