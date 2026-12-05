@@ -1,11 +1,11 @@
 'use server';
 
 /**
- * @fileOverview Generates quiz questions from a topic or prompt using @google/genai (gemini-3.8-flash).
+ * @fileOverview Generates quiz questions from a topic or prompt using OpenRouter or @google/genai.
  */
 
 import { z } from 'zod';
-import { generateContentWithRetry, quizQuestionsResponseSchema } from '@/ai/gemini';
+import { generateStructuredQuizJson } from '@/ai/gemini';
 
 const GenerateQuizQuestionsInputSchema = z.object({
   topicOrPrompt: z.string().min(1, 'Topic or prompt is required.'),
@@ -67,21 +67,11 @@ CRITICAL INSTRUCTIONS:
 4. If Question Type is "All": generate a balanced mix of "MCQ single", "True/False", and "Short Answer" following the rules for each type.
 5. MANDATORY for all questions: "correctAnswers" must NOT be empty.`;
 
-  const response = await generateContentWithRetry({
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are an expert educational quiz generator. Return accurate, well-structured quiz questions in valid JSON matching the requested schema.',
-      responseMimeType: 'application/json',
-      responseSchema: quizQuestionsResponseSchema,
-    },
+  const parsedJson = await generateStructuredQuizJson({
+    systemInstruction:
+      'You are an expert educational quiz generator. Return accurate, well-structured quiz questions in valid JSON matching the requested schema.',
+    prompt,
   });
 
-  const text = (response.text ?? '').trim();
-  if (!text) {
-    throw new Error('Gemini returned an empty response. Please try again.');
-  }
-
-  const parsedJson = JSON.parse(text);
   return GenerateQuizQuestionsOutputSchema.parse(parsedJson);
 }

@@ -1,12 +1,12 @@
 'use server';
 
 /**
- * @fileOverview Extracts quiz questions and answers from a document (PDF, image, Excel) using @google/genai (gemini-3.8-flash).
+ * @fileOverview Extracts quiz questions and answers from a document (PDF, image, Excel) using OpenRouter or @google/genai.
  */
 
 import { z } from 'zod';
 import zlib from 'zlib';
-import { generateContentWithRetry, quizQuestionsResponseSchema } from '@/ai/gemini';
+import { generateStructuredQuizJson } from '@/ai/gemini';
 
 const ExtractQuestionsFromFileInputSchema = z.object({
   fileDataUri: z.string().min(1),
@@ -110,44 +110,25 @@ Rules:
     mimeType.includes('excel') ||
     fileType.toLowerCase().includes('xlsx');
 
-  let contents: any;
+  let parsedJson: any;
   if (isExcel) {
     const spreadsheetText = extractTextFromXlsxBase64(base64);
     if (!spreadsheetText) {
       throw new Error('Could not extract readable text from the uploaded Excel file.');
     }
-    contents = `${instructions}\n\nSpreadsheet Content:\n${spreadsheetText}`;
-  } else {
-    contents = {
-      parts: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64,
-          },
-        },
-        {
-          text: `${instructions}\n\nFile Type: ${fileType || mimeType}`,
-        },
-      ],
-    };
-  }
-
-  const response = await generateContentWithRetry({
-    contents,
-    config: {
+    parsedJson = await generateStructuredQuizJson({
       systemInstruction:
         'You extract accurate quiz questions from uploaded documents and return valid JSON matching the requested schema.',
-      responseMimeType: 'application/json',
-      responseSchema: quizQuestionsResponseSchema,
-    },
-  });
-
-  const text = (response.text ?? '').trim();
-  if (!text) {
-    throw new Error('Gemini returned an empty response while analyzing the file. Please try again.');
+      prompt: `${instructions}\n\nSpreadsheet Content:\n${spreadsheetText}`,
+    });
+  } else {
+    parsedJson = await generateStructuredQuizJson({
+      systemInstruction:
+        'You extract accurate quiz questions from uploaded documents and return valid JSON matching the requested schema.',
+      prompt: `${instructions}\n\nFile Type: ${fileType || mimeType}`,
+      filePart: { mimeType, base64 },
+    });
   }
 
-  const parsedJson = JSON.parse(text);
   return ExtractQuestionsFromFileOutputSchema.parse(parsedJson);
 }
